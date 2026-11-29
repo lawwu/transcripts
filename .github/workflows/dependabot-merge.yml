@@ -1,0 +1,148 @@
+name: Dependabot merge
+
+# Merges a Dependabot pull request once every other check on it has passed, if it fixes
+# an open Dependabot security alert or every dependency it changes is a patch update.
+# Minor and major version updates, and updates whose kind Dependabot doesn't record (a
+# requirements.txt range, say), wait for a person. dependabot.yml gives patch updates
+# their own groups, so a minor bump doesn't hold the week's patches back.
+#
+# Every lawwu repository that uses Dependabot has this same file. In a repository with no
+# CI, "every other check" is nothing, so its updates merge as soon as this job verifies
+# them. A merge made with GITHUB_TOKEN starts no workflows: anything that deploys on a
+# push to the default branch runs on the next push by a person.
+
+on:
+  # This job reads GitHub metadata and never checks out or runs pull request code.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number to recheck
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: dependabot-merge-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: true
+
+jobs:
+  merge:
+    if: >-
+      github.repository_owner == 'lawwu' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.user.login == 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.base.ref == github.event.repository.default_branch &&
+        !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      checks: read
+      contents: write
+      pull-requests: write
+      statuses: read
+      vulnerability-alerts: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number || inputs.pull_request }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Verify the pull request is Dependabot's alone
+        id: verify
+        shell: bash
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]]
+          pr=$(gh api "repos/$GH_REPO/pulls/$PR")
+          jq -e '
+            .state == "open" and (.draft | not) and
+            .user.login == "dependabot[bot]" and .head.repo.full_name == env.GH_REPO and
+            (.head.ref | startswith("dependabot/")) and .base.ref == env.DEFAULT_BRANCH
+          ' <<< "$pr" >/dev/null
+          head=$(jq -r '.head.sha' <<< "$pr")
+          count=$(jq -r '.commits' <<< "$pr")
+          gh api --paginate --slurp "repos/$GH_REPO/pulls/$PR/commits" |
+            jq -e --arg head "$head" --argjson count "$count" 'flatten |
+              length == $count and last.sha == $head and
+              all(.[]; .author.login == "dependabot[bot]" and
+                (.committer.login == "web-flow" or .committer.login == "dependabot[bot]") and
+                .commit.verification.verified == true)' >/dev/null
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether this update may merge itself
+        id: kind
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.verify.outputs.head }}
+        run: |
+          # Patch: Dependabot's commit metadata lists an update-type for every dependency,
+          # and each one is a patch.
+          meta=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA" --jq '.commit.message' |
+            sed -n '/^updated-dependencies:$/,/^\.\.\.$/p')
+          deps=$(grep -c '^- dependency-name:' <<< "$meta" || true)
+          patches=$(grep -c '^  update-type: version-update:semver-patch$' <<< "$meta" || true)
+          if [ "$deps" -gt 0 ] && [ "$deps" -eq "$patches" ]; then
+            echo "Every update in PR #$PR is a patch."
+            echo 'eligible=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Security: an open Dependabot alert links to this pull request.
+          query='query($owner:String!, $name:String!, $endCursor:String) {
+            repository(owner:$owner, name:$name) {
+              vulnerabilityAlerts(first:100, after:$endCursor, states:[OPEN]) {
+                nodes { dependabotUpdate { pullRequest { number } } }
+                pageInfo { hasNextPage endCursor }
+              }
+            }
+          }'
+          # Allow GitHub time to attach a newly opened PR to its alert.
+          for delay in 0 15 30; do
+            sleep "$delay"
+            linked=$(gh api graphql --paginate -f query="$query" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" \
+              --jq '.data.repository.vulnerabilityAlerts.nodes[].dependabotUpdate.pullRequest.number // empty')
+            if grep -Fxq "$PR" <<< "$linked"; then
+              echo "PR #$PR fixes an open security alert."
+              echo 'eligible=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "PR #$PR is neither all patches ($patches of $deps) nor a security fix: it waits for a person."
+
+      - name: Merge once every other check passes
+        if: steps.kind.outputs.eligible == 'true'
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.verify.outputs.head }}
+        run: |
+          # Give CI time to register, including in repos without required checks.
+          sleep 30
+          while true; do
+            current=$(gh pr view "$PR" --repo "$GH_REPO" \
+              --json headRefOid,baseRefName,state,isDraft,reviewDecision,statusCheckRollup)
+            jq -e '.headRefOid == env.HEAD_SHA and .state == "OPEN" and
+              (.isDraft | not) and .baseRefName == env.DEFAULT_BRANCH and
+              .reviewDecision != "CHANGES_REQUESTED"' <<< "$current" >/dev/null
+            result=$(jq -r --arg job "/actions/runs/$GITHUB_RUN_ID/" '
+              [.statusCheckRollup[] | select(((.detailsUrl // "") | contains($job)) | not) |
+                if .__typename == "CheckRun" then
+                  if .status == "COMPLETED" then .conclusion else "PENDING" end
+                else .state end] |
+              if any(.[]; IN("SUCCESS","NEUTRAL","SKIPPED","PENDING","EXPECTED") | not) then "failed"
+              elif any(.[]; IN("PENDING","EXPECTED")) then "pending" else "ready" end' <<< "$current")
+            case "$result" in
+              ready) break ;;
+              failed) echo "A check did not pass. Re-run this workflow once checks pass."; exit 1 ;;
+              pending) sleep 30 ;;
+            esac
+          done
+          # Where the repository allows auto-merge, GitHub also enforces the ruleset's
+          # required checks; elsewhere the wait above is the only gate.
+          if [ "$(gh api "repos/$GH_REPO" --jq '.allow_auto_merge')" = true ]; then
+            gh pr merge "$PR" --repo "$GH_REPO" --auto --squash --match-head-commit "$HEAD_SHA"
+          else
+            gh pr merge "$PR" --repo "$GH_REPO" --squash --match-head-commit "$HEAD_SHA"
+          fi
