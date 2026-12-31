@@ -1,4 +1,4 @@
-.PHONY: install
+.PHONY: install html indexes html_all transcribe_new check
 
 #################################################################################
 # GLOBALS                                                                       #
@@ -8,33 +8,39 @@ PROJECT_DIR := $(shell dirname $(realpath $(lastword $(MAKEFILE_LIST))))
 # BUCKET = [OPTIONAL] your-bucket-for-syncing-data (do not include 's3://')
 # PROFILE = default
 # PROJECT_NAME = temp
-PYTHON_INTERPRETER = python3
 
 
 #################################################################################
 # COMMANDS                                                                      #
 #################################################################################
 
-## Install requirements and local package as editable
-env:
-	source venv/bin/activate
-
+## Install the locked dependencies and the package itself
 install:
-	source venv/bin/activate
-	pip install -r requirements
-	pip install -e .
+	uv sync --locked
 
+## Regenerate the pages whose transcripts changed, and all index pages
 html:
-	python3 src/transcripts/generate_html.py
+	uv run src/transcripts/generate_html.py
 
+## Regenerate only the index pages
 indexes:
-	python src/transcripts/generate_html.py --force-indexes
+	uv run src/transcripts/generate_html.py --force-indexes
 
+## Regenerate every page
 html_all:
-	python3 src/transcripts/generate_html.py --force-all
+	uv run src/transcripts/generate_html.py --force-all
 
+## Download and transcribe new videos, then commit and push them
 transcribe_new:
 	./bash_transcribe_new_videos.sh
+
+## Run the tests, linter and type checker, as CI does
+check:
+	uv run --locked pytest
+	uv run --locked ruff check
+	uv run --locked ruff format --check
+	uv run --locked ty check
+
 #################################################################################
 # Self Documenting Commands                                                     #
 #################################################################################

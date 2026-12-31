@@ -1,19 +1,18 @@
 import argparse
+import concurrent.futures
 import json
 import logging
-import re
 import os
-import concurrent.futures
-from yt_dlp import YoutubeDL
+import re
 from datetime import datetime
 from pathlib import Path
 
 from transcripts.utils import (
-    transcripts_dir,
-    data_dir,
-    html_dir,
     configs_dir,
+    data_dir,
     extract_yt_id,
+    html_dir,
+    transcripts_dir,
 )
 
 logging.basicConfig(
@@ -136,7 +135,7 @@ css_styles_index = """
 # Initialize or load the cache
 cache_file = data_dir / "video_details_cache.json"
 try:
-    with open(cache_file, "r") as f:
+    with open(cache_file) as f:
         video_details_cache = json.load(f)
     logging.info("Cache loaded")
 except FileNotFoundError:
@@ -149,31 +148,36 @@ modification_times_cache = {}
 
 # Load modification times cache if it exists
 try:
-    with open(modification_cache_file, "r") as f:
+    with open(modification_cache_file) as f:
         modification_times_cache = json.load(f)
-    logging.info(f"Loaded modification times cache with {len(modification_times_cache)} entries")
+    logging.info(
+        f"Loaded modification times cache with {len(modification_times_cache)} entries"
+    )
 except FileNotFoundError:
     modification_times_cache = {}
     logging.info("Modification times cache not found, initializing empty cache")
 
+
 def save_cache():
     with open(cache_file, "w") as f:
         json.dump(video_details_cache, f)
+
 
 def save_modification_cache():
     """Save the modification times cache to disk"""
     with open(modification_cache_file, "w") as f:
         json.dump(modification_times_cache, f)
 
+
 def read_ids_from_file(filename):
     logging.info(f"Reading video IDs from {filename}")
-    with open(filename, "r") as f:
+    with open(filename) as f:
         return [line.strip() for line in f.readlines()]
 
 
 def read_and_clean_whisper_file(file_path):
     cleaned_text = []
-    with open(file_path, "r") as file:
+    with open(file_path) as file:
         lines = file.readlines()
         for line in lines:
             # Remove timestamps
@@ -190,7 +194,7 @@ def read_and_clean_whisper_file(file_path):
 
 def calculate_audio_duration(file_path):
     try:
-        with open(file_path, "r") as file:
+        with open(file_path) as file:
             lines = file.readlines()
 
         # Find the last line with a timestamp
@@ -248,12 +252,14 @@ def get_minimum_info_dict(info_dict):
 
 
 def fetch_video_details(
-    video_id, video_details_cache=video_details_cache, 
-    ydl_opts={"quiet": True,
-                "cookiesfrombrowser": ("firefox",),  # Replace "chrome" with your browser name
-              # 'cookiefile': '/Users/lawrencewu/github/transcripts/src/transcripts/yt_cookie.txt',
-              }
+    video_id, video_details_cache=video_details_cache, ydl_opts=None
 ):
+    if ydl_opts is None:
+        ydl_opts = {
+            "quiet": True,
+            # Replace "firefox" with your browser name
+            "cookiesfrombrowser": ("firefox",),
+        }
     if video_id is None or video_id == "":
         logging.info("Video ID is empty")
         return None
@@ -261,6 +267,9 @@ def fetch_video_details(
     if video_id in video_details_cache:
         logging.info("Using cached details")
         return video_details_cache[video_id]
+
+    # Slow to import, and only needed for videos that aren't cached yet.
+    from yt_dlp import YoutubeDL
 
     # check if video_id starts with "http"
     if video_id.startswith("http"):
@@ -305,12 +314,16 @@ def generate_master_index(
         # Writing the HTML content
         f.write("<!DOCTYPE html><html><head><title>Channel Index</title>")
         f.write(css_styles)  # Include CSS styles
-        f.write('<script async src="https://cse.google.com/cse.js?cx=2770efcdf5435447c"></script>')  # Google CSE script
+        f.write(
+            '<script async src="https://cse.google.com/cse.js?cx=2770efcdf5435447c"></script>'
+        )  # Google CSE script
         f.write("</head><body>")
         f.write("<div class='container'>")
         f.write("<h1>Whisper Transcripts</h1>")
         f.write('<div class="gcse-search"></div>')  # Google CSE Search Box
-        f.write("<p>These transcripts are automatically generated using Whisper.</p>")
+        f.write(
+            "<p>These transcripts are automatically generated using Whisper.</p>"
+        )
         f.write("<ul>")
 
         # Add link to the all channels index page
@@ -318,7 +331,7 @@ def generate_master_index(
 
         # Add all transcripts to the index page
         for channel in config:
-            channel_index_file = f'index_{channel["name"]}.html'
+            channel_index_file = f"index_{channel['name']}.html"
             channel_link = channel_index_file
             f.write(
                 f'<li><a href="{channel_link}">{channel["name"].replace("_", " ").title()}</a></li>'
@@ -334,9 +347,7 @@ def generate_master_index(
     logging.info(f"Master index page generated at {index_html}")
 
 
-def generate_all_video_index(
-    ids, html_dir=html_dir, css_styles=css_styles
-):
+def generate_all_video_index(ids, html_dir=html_dir, css_styles=css_styles):
     """Generate a single index page for all channels"""
     logging.info("Generating index page for all channels")
 
@@ -349,21 +360,31 @@ def generate_all_video_index(
 
         details = video_details_cache.get(video_id, {})
         if details:
-            formatted_date = datetime.strptime(details.get("upload_date", "19000101"), "%Y%m%d").strftime("%Y-%m-%d") if details.get("upload_date") else "1900-01-01"
-            duration_minutes = details.get('duration', 0)
+            formatted_date = (
+                datetime.strptime(
+                    details.get("upload_date", "19000101"), "%Y%m%d"
+                ).strftime("%Y-%m-%d")
+                if details.get("upload_date")
+                else "1900-01-01"
+            )
+            duration_minutes = details.get("duration", 0)
             if duration_minutes is not None:
                 duration_minutes = duration_minutes // 60
             else:
                 duration_minutes = 0  # Default to 0 if duration is None
-            video_details_list.append({
-                "date": formatted_date,
-                "title": details.get("title", "Unknown Title"),
-                "channel": details.get("channel_name", ""), # TODO: need to add channel_name to the details
-                "duration": duration_minutes,
-                "whisper_transcript_file": f"{video_id}.html",
-                "transcript_file": f"transcript_{video_id}.html",
-                "formatted_date": formatted_date
-            })
+            video_details_list.append(
+                {
+                    "date": formatted_date,
+                    "title": details.get("title", "Unknown Title"),
+                    "channel": details.get(
+                        "channel_name", ""
+                    ),  # TODO: need to add channel_name to the details
+                    "duration": duration_minutes,
+                    "whisper_transcript_file": f"{video_id}.html",
+                    "transcript_file": f"transcript_{video_id}.html",
+                    "formatted_date": formatted_date,
+                }
+            )
 
     # Sort the list by date in descending order
     video_details_list.sort(key=lambda x: x["date"], reverse=True)
@@ -373,21 +394,40 @@ def generate_all_video_index(
         f.write("<html><head><title>All Channels Transcripts</title>")
         f.write(css_styles)  # Use the updated CSS styles
         f.write(add_google_analytics())
-        f.write('</head><body><div class="container"><h1>All Channels Transcripts</h1><table style="width:100%; border-collapse: collapse;">')
-        f.write("<tr><th>Date</th><th>Title</th><th>Channel</th><th>Duration</th><th>Whisper Transcript</th><th>Transcript Only</th></tr>")
+        f.write(
+            '</head><body><div class="container"><h1>All Channels Transcripts</h1><table style="width:100%; border-collapse: collapse;">'
+        )
+        f.write(
+            "<tr><th>Date</th><th>Title</th><th>Channel</th><th>Duration</th><th>Whisper Transcript</th><th>Transcript Only</th></tr>"
+        )
 
-        for details in video_details_list:
-            f.write('<tr style="{}">'.format("background-color: #f2f2f2;" if video_details_list.index(details) % 2 == 0 else ""))
+        # A video in several channels takes the stripe of its first row.
+        first_rows = {}
+        for row, details in enumerate(video_details_list):
+            first_row = first_rows.setdefault(
+                details["whisper_transcript_file"], row
+            )
+            f.write(
+                '<tr style="{}">'.format(
+                    "background-color: #f2f2f2;" if first_row % 2 == 0 else ""
+                )
+            )
             f.write(f"<td>{details['formatted_date']}</td>")
-            f.write(f'<td>{details["title"]}</td>')
+            f.write(f"<td>{details['title']}</td>")
             f.write(f"<td>{details['channel']}</td>")
             f.write(f"<td>{details['duration']} min</td>")
-            f.write(f'<td><a href="./{details["whisper_transcript_file"]}">Whisper Transcript</a></td>')
-            f.write(f'<td><a href="./{details["transcript_file"]}">Transcript Only</a></td>')
+            f.write(
+                f'<td><a href="./{details["whisper_transcript_file"]}">Whisper Transcript</a></td>'
+            )
+            f.write(
+                f'<td><a href="./{details["transcript_file"]}">Transcript Only</a></td>'
+            )
             f.write("</tr>")
 
         f.write("</table></div>")
-        f.write("<footer>Source Code: <a href='https://github.com/lawwu/transcripts' target='_blank'>transcripts</a> on GitHub</footer>")
+        f.write(
+            "<footer>Source Code: <a href='https://github.com/lawwu/transcripts' target='_blank'>transcripts</a> on GitHub</footer>"
+        )
         f.write("</body></html>")
 
 
@@ -419,7 +459,9 @@ def generate_index_page(video_ids, channel_name):
             details = fetch_video_details(video_id)
 
             if details is None:
-                logging.warning(f"Could not fetch details for video ID {video_id}, skipping.")
+                logging.warning(
+                    f"Could not fetch details for video ID {video_id}, skipping."
+                )
                 continue
 
             video_id = details["id"]
@@ -443,9 +485,7 @@ def generate_index_page(video_ids, channel_name):
             if details["upload_date"]:
                 formatted_date = datetime.strptime(
                     details["upload_date"], "%Y%m%d"
-                ).strftime(
-                    "%Y-%m-%d"
-                )  # New date format
+                ).strftime("%Y-%m-%d")  # New date format
             else:
                 # TODO parse date from video_id
                 formatted_date = ""
@@ -457,7 +497,7 @@ def generate_index_page(video_ids, channel_name):
                 )
             )
             f.write(f"<td>{formatted_date}</td>")  # Using the new date format
-            f.write(f'<td>{details["title"]}</td>')
+            f.write(f"<td>{details['title']}</td>")
             f.write(f"<td>{duration_in_minutes} min</td>")
             f.write(
                 f'<td><a href="./{whisper_transcript_file}">Whisper Transcript</a></td>'
@@ -492,19 +532,17 @@ def generate_html(video_id):
     transcript_link = f"transcript_{video_id}.html"
     whisper_transcript_file = f"{video_id}.html"
 
-    with open(input_file, "r") as f:
+    with open(input_file) as f:
         lines = f.readlines()
 
     with open(output_file, "w") as f:
-        f.write("<html><head><title>{}</title>".format(title))
+        f.write(f"<html><head><title>{title}</title>")
         f.write(css_styles)  # Include CSS styles
         f.write(add_google_analytics())  # Include Google Analytics
         f.write("</head><body>")
         f.write("<div class='container'>")
         # TODO should go to channel index, not index.html
-        f.write(
-            '<a href="index.html">back to index</a><h2>{}</h2>'.format(title)
-        )
+        f.write(f'<a href="index.html">back to index</a><h2>{title}</h2>')
         f.write(
             f'<a href="{video_url}"><img src="{thumbnail_url}" style="width:50%;"></a><div><br></div>'
         )
@@ -539,20 +577,14 @@ def generate_html(video_id):
                 f.write('<div class="c">')
                 if youtube_match:
                     f.write(
-                        '<span class="s"><a href="{}&t={}" target="_blank">{}</a></span> | '.format(
-                            video_url, total_seconds, start_timestamp
-                        )
+                        f'<span class="s"><a href="{video_url}&t={total_seconds}" target="_blank">{start_timestamp}</a></span> | '
                     )
                 else:
                     f.write(
                         # vimeo url looks like: https://vimeo.com/24690039#t=90s
-                        '<span class="s"><a href="{}#t={}s">{} target="_blank"</a></span> | '.format(
-                            video_url, total_seconds, start_timestamp
-                        )
+                        f'<span class="s"><a href="{video_url}#t={total_seconds}s">{start_timestamp} target="_blank"</a></span> | '
                     )
-                f.write(
-                    '<span class="t">{}</span></div>'.format(content.strip())
-                )
+                f.write(f'<span class="t">{content.strip()}</span></div>')
         f.write("</div>")  # Close the max-width div
         f.write("</body></html>")
 
@@ -573,14 +605,12 @@ def generate_transcript_page(video_id):
     clean_transcript = read_and_clean_whisper_file(input_file)
 
     with open(output_file, "w") as f:
-        f.write("<html><head><title>{}</title>".format(title))
+        f.write(f"<html><head><title>{title}</title>")
         f.write(css_styles)  # Include the CSS styles
         f.write(add_google_analytics())  # Include Google Analytics
         f.write("</head><body>")
         f.write("<div class='container'>")
-        f.write(
-            '<a href="index.html">Back to Index</a><h2>{}</h2>'.format(title)
-        )
+        f.write(f'<a href="index.html">Back to Index</a><h2>{title}</h2>')
         f.write(
             f'<a href="{video_url}" target="_blank"><img src="{thumbnail_url}" style="width:50%;"></a><div><br></div>'
         )
@@ -619,33 +649,38 @@ def should_regenerate_html(video_id):
     Determine if HTML files for a video should be regenerated based on:
     1. If the transcript file has been modified since last HTML generation
     2. If the HTML files don't exist
-    
+
     Returns True if regeneration is needed, False otherwise
     """
     transcript_file = transcripts_dir / f"{video_id}.txt"
     html_file = html_dir / f"{video_id}.html"
     transcript_only_file = html_dir / f"transcript_{video_id}.html"
-    
+
     # If transcript file doesn't exist, skip
     if not transcript_file.exists():
         logging.info(f"Transcript file for {video_id} doesn't exist, skipping")
         return False
-    
+
     # Get the modification time of the transcript file
     mod_time = os.path.getmtime(transcript_file)
-    
+
     # If HTML files don't exist, regenerate
     if not html_file.exists() or not transcript_only_file.exists():
         logging.info(f"HTML files for {video_id} don't exist, will generate")
         modification_times_cache[video_id] = mod_time
         return True
-    
+
     # If transcript file has been modified since last generation, regenerate
-    if video_id not in modification_times_cache or mod_time > modification_times_cache[video_id]:
-        logging.info(f"Transcript file for {video_id} has been modified, will regenerate")
+    if (
+        video_id not in modification_times_cache
+        or mod_time > modification_times_cache[video_id]
+    ):
+        logging.info(
+            f"Transcript file for {video_id} has been modified, will regenerate"
+        )
         modification_times_cache[video_id] = mod_time
         return True
-    
+
     logging.info(f"HTML files for {video_id} are up to date, skipping")
     return False
 
@@ -655,27 +690,31 @@ def should_regenerate_index(channel_file, filtered_ids):
     Determine if an index page should be regenerated based on:
     1. If any of the transcript files have been modified
     2. If the index file doesn't exist
-    
+
     Returns True if regeneration is needed, False otherwise
     """
     channel_name = channel_file["name"]
     index_file = html_dir / f"{channel_name.lower()}_index.html"
-    
+
     # If index file doesn't exist, regenerate
     if not index_file.exists():
-        logging.info(f"Index file for {channel_name} doesn't exist, will generate")
+        logging.info(
+            f"Index file for {channel_name} doesn't exist, will generate"
+        )
         return True
-    
+
     # Get the modification time of the index file
     index_mod_time = os.path.getmtime(index_file)
-    
+
     # Check if any transcript files have been modified since the index was last generated
     for video_id in filtered_ids:
         if video_id in modification_times_cache:
             if modification_times_cache[video_id] > index_mod_time:
-                logging.info(f"Transcript for {video_id} has been modified, will regenerate index for {channel_name}")
+                logging.info(
+                    f"Transcript for {video_id} has been modified, will regenerate index for {channel_name}"
+                )
                 return True
-    
+
     logging.info(f"Index file for {channel_name} is up to date, skipping")
     return False
 
@@ -685,30 +724,32 @@ def should_regenerate_master_index(config_channels):
     Determine if the master index page should be regenerated based on:
     1. If any channel index has been modified
     2. If the master index file doesn't exist
-    
+
     Returns True if regeneration is needed, False otherwise
     """
     master_index_file = html_dir / "index.html"
-    
+
     # If master index file doesn't exist, regenerate
     if not master_index_file.exists():
         logging.info("Master index file doesn't exist, will generate")
         return True
-    
+
     # Get the modification time of the master index file
     master_mod_time = os.path.getmtime(master_index_file)
-    
+
     # Check if any channel index files have been modified since the master index was last generated
     for channel in config_channels:
         channel_name = channel["name"]
         channel_index_file = html_dir / f"{channel_name.lower()}_index.html"
-        
+
         if channel_index_file.exists():
             channel_mod_time = os.path.getmtime(channel_index_file)
             if channel_mod_time > master_mod_time:
-                logging.info(f"Channel index for {channel_name} has been modified, will regenerate master index")
+                logging.info(
+                    f"Channel index for {channel_name} has been modified, will regenerate master index"
+                )
                 return True
-    
+
     logging.info("Master index file is up to date, skipping")
     return False
 
@@ -718,26 +759,28 @@ def should_regenerate_all_videos_index(list_all_videos):
     Determine if the all videos index page should be regenerated based on:
     1. If any transcript has been modified
     2. If the all videos index file doesn't exist
-    
+
     Returns True if regeneration is needed, False otherwise
     """
     all_videos_index_file = html_dir / "all_videos.html"
-    
+
     # If all videos index file doesn't exist, regenerate
     if not all_videos_index_file.exists():
         logging.info("All videos index file doesn't exist, will generate")
         return True
-    
+
     # Get the modification time of the all videos index file
     all_videos_mod_time = os.path.getmtime(all_videos_index_file)
-    
+
     # Check if any transcript files have been modified since the all videos index was last generated
     for video_id in list_all_videos:
         if video_id in modification_times_cache:
             if modification_times_cache[video_id] > all_videos_mod_time:
-                logging.info(f"Transcript for {video_id} has been modified, will regenerate all videos index")
+                logging.info(
+                    f"Transcript for {video_id} has been modified, will regenerate all videos index"
+                )
                 return True
-    
+
     logging.info("All videos index file is up to date, skipping")
     return False
 
@@ -745,31 +788,31 @@ def should_regenerate_all_videos_index(list_all_videos):
 def force_rebuild_from_file(rebuild_file):
     """
     Force rebuild HTML files for video IDs listed in a file
-    
+
     Args:
         rebuild_file: Path to a file containing video IDs to rebuild
     """
     if not rebuild_file.exists():
         logging.error(f"Rebuild file {rebuild_file} does not exist")
         return
-        
+
     video_ids = read_ids_from_file(rebuild_file)
     logging.info(f"Found {len(video_ids)} video IDs to rebuild")
-    
+
     for video_id in video_ids:
         if video_id is None or video_id == "" or video_id[0] == "-":
             continue
-            
+
         logging.info(f"Force rebuilding HTML for video ID {video_id}")
         generate_html(video_id)
         generate_transcript_page(video_id)
-        
+
         # Update the modification cache
         transcript_file = transcripts_dir / f"{video_id}.txt"
         if transcript_file.exists():
             mod_time = os.path.getmtime(transcript_file)
             modification_times_cache[video_id] = mod_time
-    
+
     # Save the modification times cache
     save_modification_cache()
 
@@ -778,7 +821,7 @@ def process_video_id(id, force_all=False):
     """Process a single video ID - for parallel processing"""
     if id is None or id == "" or id[0] == "-":
         return
-        
+
     # these videos are private
     private_videos = [
         "LvGJeivoJ_U",
@@ -829,32 +872,32 @@ def process_video_id(id, force_all=False):
         "https://traffic.libsyn.com/secure/financialsamurai/FS_212_-_Kathy_Fang-2.mp3?dest-id=1377836",
         "DnZPgopXQGM",
         "RcJ1YXHLv5o",
-        "D4Xaqgd9-Ro", #all-in live in 2024-11-06
-        "ULcwHlxfSkQ", # latent space missing, remove from data/latent_space_tv_ids_done.txt and retranscribe
+        "D4Xaqgd9-Ro",  # all-in live in 2024-11-06
+        "ULcwHlxfSkQ",  # latent space missing, remove from data/latent_space_tv_ids_done.txt and retranscribe
     ]
-    
+
     if id in private_videos:
         return
-        
+
     # Generate individual transcript pages
     if force_all or should_regenerate_html(id):
         try:
             generate_html(id)
             # Generate individual transcript-only pages
             generate_transcript_page(id)
-            
+
             # Update the modification cache
             transcript_file = transcripts_dir / f"{id}.txt"
             if transcript_file.exists():
                 mod_time = os.path.getmtime(transcript_file)
                 # Use a lock to safely update the shared cache
                 modification_times_cache[id] = mod_time
-                
+
             return id  # Return the ID to indicate it was processed
         except Exception as e:
             logging.error(f"Error processing video ID {id}: {e}")
             return None
-    
+
     return None
 
 
@@ -862,63 +905,65 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Generate HTML from YouTube transcript"
     )
-    
+
     # Add command line arguments
     parser.add_argument(
-        "--force-all", 
-        action="store_true", 
-        help="Force regeneration of all HTML files regardless of modification times"
+        "--force-all",
+        action="store_true",
+        help="Force regeneration of all HTML files regardless of modification times",
     )
     parser.add_argument(
-        "--force-indexes", 
-        action="store_true", 
-        help="Force regeneration of all index files regardless of modification times"
+        "--force-indexes",
+        action="store_true",
+        help="Force regeneration of all index files regardless of modification times",
     )
     parser.add_argument(
-        "--video-id", 
-        type=str, 
-        help="Generate HTML only for the specified video ID"
+        "--video-id",
+        type=str,
+        help="Generate HTML only for the specified video ID",
     )
     parser.add_argument(
-        "--channel", 
-        type=str, 
-        help="Generate HTML only for the specified channel"
+        "--channel",
+        type=str,
+        help="Generate HTML only for the specified channel",
     )
     parser.add_argument(
-        "--rebuild-file", 
-        type=str, 
-        help="Path to a file containing video IDs to force rebuild"
+        "--rebuild-file",
+        type=str,
+        help="Path to a file containing video IDs to force rebuild",
     )
     parser.add_argument(
-        "--parallel", 
-        action="store_true", 
-        help="Use parallel processing to speed up HTML generation"
+        "--parallel",
+        action="store_true",
+        help="Use parallel processing to speed up HTML generation",
     )
-    
+
     parser.add_argument(
-        "--workers", 
-        type=int, 
+        "--workers",
+        type=int,
         default=4,
-        help="Number of worker processes for parallel processing (default: 4)"
+        help="Number of worker processes for parallel processing (default: 4)",
     )
-    
+
     parser.add_argument(
-        "--dry-run", 
-        action="store_true", 
-        help="Preview what would be regenerated without actually doing it"
+        "--dry-run",
+        action="store_true",
+        help="Preview what would be regenerated without actually doing it",
     )
-    
+
     args = parser.parse_args()
-    
+
     # open channels.json in configs_dir
-    with open(configs_dir / "channels.json", "r") as f:
+    with open(configs_dir / "channels.json") as f:
         config_channels = json.load(f)
 
     # If a specific video ID is provided, only generate HTML for that video
     if args.video_id:
         logging.info(f"Generating HTML for video ID {args.video_id}")
         if args.dry_run:
-            logging.info(f"DRY RUN: Would generate HTML for video ID {args.video_id}")
+            logging.info(
+                f"DRY RUN: Would generate HTML for video ID {args.video_id}"
+            )
         else:
             generate_html(args.video_id)
             generate_transcript_page(args.video_id)
@@ -932,11 +977,15 @@ if __name__ == "__main__":
         rebuild_file = Path(args.rebuild_file)
         if args.dry_run:
             video_ids = read_ids_from_file(rebuild_file)
-            logging.info(f"DRY RUN: Would rebuild {len(video_ids)} videos from {args.rebuild_file}")
+            logging.info(
+                f"DRY RUN: Would rebuild {len(video_ids)} videos from {args.rebuild_file}"
+            )
             for video_id in video_ids:
                 if video_id is None or video_id == "" or video_id[0] == "-":
                     continue
-                logging.info(f"DRY RUN: Would rebuild HTML for video ID {video_id}")
+                logging.info(
+                    f"DRY RUN: Would rebuild HTML for video ID {video_id}"
+                )
         else:
             force_rebuild_from_file(rebuild_file)
         logging.info("Rebuild completed")
@@ -944,25 +993,32 @@ if __name__ == "__main__":
 
     list_all_videos = []
     processed_ids = []
-    
+
     for channel in config_channels:
         # Skip channels that don't match the specified channel
         if args.channel and channel["name"].lower() != args.channel.lower():
             continue
-            
+
         video_ids = read_ids_from_file(data_dir / channel["file"])
         logging.info(f"Found {len(video_ids)} video IDs")
 
         # Filter out invalid IDs and private videos
         valid_ids = [id for id in video_ids if id and id != "" and id[0] != "-"]
-        
+
         # Process videos in parallel if requested
         if args.parallel and not args.dry_run:
-            logging.info(f"Processing {len(valid_ids)} videos in parallel with {args.workers} workers")
-            with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers) as executor:
+            logging.info(
+                f"Processing {len(valid_ids)} videos in parallel with {args.workers} workers"
+            )
+            with concurrent.futures.ProcessPoolExecutor(
+                max_workers=args.workers
+            ) as executor:
                 # Submit all tasks
-                future_to_id = {executor.submit(process_video_id, id, args.force_all): id for id in valid_ids}
-                
+                future_to_id = {
+                    executor.submit(process_video_id, id, args.force_all): id
+                    for id in valid_ids
+                }
+
                 # Process results as they complete
                 for future in concurrent.futures.as_completed(future_to_id):
                     id = future_to_id[future]
@@ -977,7 +1033,9 @@ if __name__ == "__main__":
             for id in valid_ids:
                 if args.dry_run:
                     if should_regenerate_html(id):
-                        logging.info(f"DRY RUN: Would regenerate HTML for video ID {id}")
+                        logging.info(
+                            f"DRY RUN: Would regenerate HTML for video ID {id}"
+                        )
                 else:
                     result = process_video_id(id, args.force_all)
                     if result:
@@ -1034,36 +1092,62 @@ if __name__ == "__main__":
             "https://traffic.libsyn.com/secure/financialsamurai/FS_212_-_Kathy_Fang-2.mp3?dest-id=1377836",
             "DnZPgopXQGM",
             "RcJ1YXHLv5o",
-            "D4Xaqgd9-Ro", #all-in live in 2024-11-06
-            "ULcwHlxfSkQ", # latent space missing, remove from data/latent_space_tv_ids_done.txt and retranscribe
+            "D4Xaqgd9-Ro",  # all-in live in 2024-11-06
+            "ULcwHlxfSkQ",  # latent space missing, remove from data/latent_space_tv_ids_done.txt and retranscribe
         ]
         exclude_list = private_videos
         filtered_ids = [id for id in all_ids if id not in exclude_list]
-        
+
         # append to list_all_videos
         list_all_videos += filtered_ids
 
         logging.info("Generate index page")
         if args.dry_run:
-            if args.force_all or args.force_indexes or should_regenerate_index(channel, filtered_ids):
-                logging.info(f"DRY RUN: Would regenerate index page for {channel['name']}")
-        elif args.force_all or args.force_indexes or should_regenerate_index(channel, filtered_ids):
+            if (
+                args.force_all
+                or args.force_indexes
+                or should_regenerate_index(channel, filtered_ids)
+            ):
+                logging.info(
+                    f"DRY RUN: Would regenerate index page for {channel['name']}"
+                )
+        elif (
+            args.force_all
+            or args.force_indexes
+            or should_regenerate_index(channel, filtered_ids)
+        ):
             generate_index_page(filtered_ids, channel["name"])
         logging.info(f"Total videos: {len(filtered_ids)}")
 
     # Skip generating all videos and master indexes if a specific channel is specified
     if not args.channel:
         if args.dry_run:
-            if args.force_all or args.force_indexes or should_regenerate_all_videos_index(list_all_videos):
+            if (
+                args.force_all
+                or args.force_indexes
+                or should_regenerate_all_videos_index(list_all_videos)
+            ):
                 logging.info("DRY RUN: Would regenerate all videos index")
-            
-            if args.force_all or args.force_indexes or should_regenerate_master_index(config_channels):
+
+            if (
+                args.force_all
+                or args.force_indexes
+                or should_regenerate_master_index(config_channels)
+            ):
                 logging.info("DRY RUN: Would regenerate master index")
         else:
-            if args.force_all or args.force_indexes or should_regenerate_all_videos_index(list_all_videos):
+            if (
+                args.force_all
+                or args.force_indexes
+                or should_regenerate_all_videos_index(list_all_videos)
+            ):
                 generate_all_video_index(list_all_videos)
-            
-            if args.force_all or args.force_indexes or should_regenerate_master_index(config_channels):
+
+            if (
+                args.force_all
+                or args.force_indexes
+                or should_regenerate_master_index(config_channels)
+            ):
                 generate_master_index(config_channels)
 
     logging.info("All tasks completed")

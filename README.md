@@ -11,13 +11,8 @@ Available models are [here](https://github.com/ggerganov/whisper.cpp/blob/master
 # Setup
 
 ```bash
-pyenv local 3.11
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-
-# install in editable mode
-pip install -e .
+# install Python 3.11, the locked dependencies and this package into .venv
+uv sync
 
 # build whisper.cpp
 git clone https://github.com/ggerganov/whisper.cpp
@@ -28,24 +23,27 @@ make -j
 # download large-v3 model and put it in models
 # https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-large.bin
 
-# setup pre-commit
-pre-commit install
+# run the checks in .pre-commit-config.yaml on each commit
+prek install
 ```
+
+Setup needs [uv](https://docs.astral.sh/uv/), [prek](https://prek.j178.dev) and `ffmpeg`.
+`make check` runs the tests, linter and type checker.
 
 To download all IDs of a channel into a `txt` file:
 ```bash
-yt-dlp --flat-playlist --print id https://www.youtube.com/@lexfridman >> data/video_ids_done.txt
+uv run yt-dlp --flat-playlist --print id https://www.youtube.com/@lexfridman >> data/video_ids_done.txt
 
 # Radical Personal Finance - Google Podcasts
-yt-dlp -v --flat-playlist --print url https://podcasts.google.com/feed/aHR0cDovL3JhZGljYWxwZXJzb25hbGZpbmFuY2UubGlic3luLmNvbS9yc3M >> data/rpf_ids.txt
+uv run yt-dlp -v --flat-playlist --print url https://podcasts.google.com/feed/aHR0cDovL3JhZGljYWxwZXJzb25hbGZpbmFuY2UubGlic3luLmNvbS9yc3M >> data/rpf_ids.txt
 
-yt-dlp -v --flat-playlist --print id https://www.youtube.com/watch?v=G3QoF4dqdE0&list=PLFF7F6AE365DA3564 >> data/apj_ids.txt
+uv run yt-dlp -v --flat-playlist --print id https://www.youtube.com/watch?v=G3QoF4dqdE0&list=PLFF7F6AE365DA3564 >> data/apj_ids.txt
 
-yt-dlp -v --flat-playlist --print id https://www.youtube.com/@AndrejKarpathy >> data/andrej_karpathy_ids_done.txt
+uv run yt-dlp -v --flat-playlist --print id https://www.youtube.com/@AndrejKarpathy >> data/andrej_karpathy_ids_done.txt
 
-yt-dlp -v --flat-playlist --print id https://www.youtube.com/@CalNewportMedia >> data/calnewport_ids_done.txt
+uv run yt-dlp -v --flat-playlist --print id https://www.youtube.com/@CalNewportMedia >> data/calnewport_ids_done.txt
 
-yt-dlp -v --flat-playlist --print id https://www.youtube.com/watch?v=G3QoF4dqdE0&list=PLFF7F6AE365DA3564 >> data/apj_ids_done.txt
+uv run yt-dlp -v --flat-playlist --print id https://www.youtube.com/watch?v=G3QoF4dqdE0&list=PLFF7F6AE365DA3564 >> data/apj_ids_done.txt
 ```
 
 To transcribe all of the video ids in a text file:

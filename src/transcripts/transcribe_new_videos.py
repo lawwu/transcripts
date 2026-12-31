@@ -1,22 +1,23 @@
-import subprocess
 import json
 import logging
 import os
-from transcripts.utils import data_dir, configs_dir
+import subprocess
 from pathlib import Path
+
+from transcripts.utils import configs_dir, data_dir
 
 log_fmt = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 logging.basicConfig(level=logging.INFO, format=log_fmt)
 logger = logging.getLogger(__name__)
 
 # open channels.json in configs_dir
-with open(configs_dir / "channels.json", "r") as f:
+with open(configs_dir / "channels.json") as f:
     channels = json.load(f)
 
 
 def load_existing_ids(file):
     try:
-        with open(data_dir / file, "r") as f:
+        with open(data_dir / file) as f:
             existing_ids = f.readlines()
         existing_ids = [x.strip() for x in existing_ids]
     except FileNotFoundError:

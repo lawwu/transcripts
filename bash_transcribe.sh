@@ -22,7 +22,7 @@ ids=$(cat "$ids_file")
 for id in $ids; do
   
   # Call your Python script
-  python src/transcripts/transcribe_youtube.py "$id"
+  uv run python src/transcripts/transcribe_youtube.py "$id"
   
   # Optionally, sleep for a few seconds to avoid hitting rate limits
   sleep 2

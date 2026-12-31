@@ -1,20 +1,20 @@
 import argparse
-import ffmpeg
 import logging
 import subprocess
 from pathlib import Path
 
 from transcripts.utils import (
-    transcripts_dir,
     model_dir,
-    whispercpp_dir,
     timeit,
+    transcripts_dir,
+    whispercpp_dir,
 )
 
 # Setup logging
 log_fmt = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 logging.basicConfig(level=logging.INFO, format=log_fmt)
 logger = logging.getLogger(__name__)
+
 
 def extract_audio(video_file):
     """
@@ -33,11 +33,20 @@ def extract_audio(video_file):
     #         .run(overwrite_output=True)
     #     )
     try:
-        command = ["ffmpeg", "-y", "-i", str(video_file), "-ar", "16000", str(audio_file)]
+        command = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(video_file),
+            "-ar",
+            "16000",
+            str(audio_file),
+        ]
         print(command)
         subprocess.run(command)
     except Exception as e:
         logging.error(f"Error extracting audio: {e}")
+
 
 def ensure_wav_16k(input_file):
     """
@@ -47,9 +56,18 @@ def ensure_wav_16k(input_file):
     - input_file: Path to the input audio file
     """
     output_file_16k = input_file.parent / f"{input_file.stem}_16k.wav"
-    command = ["ffmpeg", "-y", "-i", str(input_file), "-ar", "16000", str(output_file_16k)]
+    command = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(input_file),
+        "-ar",
+        "16000",
+        str(output_file_16k),
+    ]
     subprocess.run(command)
     return output_file_16k
+
 
 @timeit
 def run_whisper(input_file, model_name, num_threads=7, num_processors=1):
@@ -60,10 +78,20 @@ def run_whisper(input_file, model_name, num_threads=7, num_processors=1):
     command = f"{whisper_main} -m {model_path} -t {num_threads} -p {num_processors} -f {input_file} > {output_path}"
     subprocess.run(command, shell=True)
 
+
 def main():
-    parser = argparse.ArgumentParser(description="Process local audio or video files.")
-    parser.add_argument("file_path", type=str, help="Path to the audio or video file")
-    parser.add_argument("--model_name", type=str, default="ggml-large-v3-turbo", help="Name of the whisper model to use")
+    parser = argparse.ArgumentParser(
+        description="Process local audio or video files."
+    )
+    parser.add_argument(
+        "file_path", type=str, help="Path to the audio or video file"
+    )
+    parser.add_argument(
+        "--model_name",
+        type=str,
+        default="ggml-large-v3-turbo",
+        help="Name of the whisper model to use",
+    )
     args = parser.parse_args()
 
     file_path = Path(args.file_path)
@@ -82,6 +110,7 @@ def main():
 
     processed_file = ensure_wav_16k(audio_file)
     run_whisper(processed_file, args.model_name)
+
 
 if __name__ == "__main__":
     main()
