@@ -7,20 +7,20 @@ SCRIPT_DIR="/Users/lawrencewu/Github/transcripts"
 SSH_KEY_PATH="/Users/lawrencewu/.ssh/id_rsa"
 
 # Change to the Git repository directory
-cd "$SCRIPT_DIR"
+cd "$SCRIPT_DIR" || exit 1
 
 # Set the Git remote URL to use SSH
-export PATH=$PATH:/opt/homebrew/bin
+export PATH=$PATH:/opt/homebrew/bin:$HOME/.local/bin
 git remote set-url origin git@github.com:lawwu/transcripts.git
 
-# Activate the virtual environment
-source "$SCRIPT_DIR/venv/bin/activate"
+# Install exactly what uv.lock lists into .venv
+uv sync --locked || exit 1
 
 # Start the SSH agent and add the SSH key
 eval "$(ssh-agent -s)"
 ssh-add "$SSH_KEY_PATH"
 
-python "$SCRIPT_DIR/src/transcripts/transcribe_new_videos.py"
+uv run python "$SCRIPT_DIR/src/transcripts/transcribe_new_videos.py"
 
 # Commit files
 git add "$SCRIPT_DIR/data/*.txt"
