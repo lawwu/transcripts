@@ -7,8 +7,6 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from yt_dlp import YoutubeDL
-
 from transcripts.utils import (
     configs_dir,
     data_dir,
@@ -269,6 +267,9 @@ def fetch_video_details(
     if video_id in video_details_cache:
         logging.info("Using cached details")
         return video_details_cache[video_id]
+
+    # Slow to import, and only needed for videos that aren't cached yet.
+    from yt_dlp import YoutubeDL
 
     # check if video_id starts with "http"
     if video_id.startswith("http"):

@@ -101,3 +101,12 @@ def test_second_run_keeps_unchanged_pages(project):
     page.write_text("untouched")
     assert "aaaaaaaaaaa are up to date" in generate(project)
     assert page.read_text() == "untouched"
+
+
+def test_yt_dlp_loads():
+    # generate_html.py imports yt-dlp only when it needs the network, so this
+    # is what notices an upgrade that doesn't install.
+    from yt_dlp import YoutubeDL
+
+    with YoutubeDL({"quiet": True}) as ydl:
+        assert ydl.params["quiet"]
