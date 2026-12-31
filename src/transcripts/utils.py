@@ -5,8 +5,6 @@ from datetime import datetime
 from functools import wraps
 from pathlib import Path
 
-import pandas as pd
-
 project_dir = Path(__file__).resolve().parents[2]
 data_dir = project_dir / "data"
 raw_dir = data_dir / "raw"
@@ -42,6 +40,8 @@ def dump_json_to_file(json_object, filename):
 
 
 def convert_cache_to_dataframe(cache):
+    import pandas as pd  # slow to import, and only this function needs it
+
     # Initialize list to store flattened dictionaries
     flattened_data = []
 
