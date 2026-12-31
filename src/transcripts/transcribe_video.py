@@ -1,14 +1,13 @@
 import argparse
-import ffmpeg
 import logging
 import subprocess
 from pathlib import Path
 
 from transcripts.utils import (
-    transcripts_dir,
     model_dir,
-    whispercpp_dir,
     timeit,
+    transcripts_dir,
+    whispercpp_dir,
 )
 
 # Setup logging

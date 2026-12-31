@@ -1,19 +1,20 @@
 import argparse
+import concurrent.futures
 import json
 import logging
-import re
 import os
-import concurrent.futures
-from yt_dlp import YoutubeDL
+import re
 from datetime import datetime
 from pathlib import Path
 
+from yt_dlp import YoutubeDL
+
 from transcripts.utils import (
-    transcripts_dir,
-    data_dir,
-    html_dir,
     configs_dir,
+    data_dir,
     extract_yt_id,
+    html_dir,
+    transcripts_dir,
 )
 
 logging.basicConfig(
@@ -136,7 +137,7 @@ css_styles_index = """
 # Initialize or load the cache
 cache_file = data_dir / "video_details_cache.json"
 try:
-    with open(cache_file, "r") as f:
+    with open(cache_file) as f:
         video_details_cache = json.load(f)
     logging.info("Cache loaded")
 except FileNotFoundError:
@@ -149,7 +150,7 @@ modification_times_cache = {}
 
 # Load modification times cache if it exists
 try:
-    with open(modification_cache_file, "r") as f:
+    with open(modification_cache_file) as f:
         modification_times_cache = json.load(f)
     logging.info(f"Loaded modification times cache with {len(modification_times_cache)} entries")
 except FileNotFoundError:
@@ -167,13 +168,13 @@ def save_modification_cache():
 
 def read_ids_from_file(filename):
     logging.info(f"Reading video IDs from {filename}")
-    with open(filename, "r") as f:
+    with open(filename) as f:
         return [line.strip() for line in f.readlines()]
 
 
 def read_and_clean_whisper_file(file_path):
     cleaned_text = []
-    with open(file_path, "r") as file:
+    with open(file_path) as file:
         lines = file.readlines()
         for line in lines:
             # Remove timestamps
@@ -190,7 +191,7 @@ def read_and_clean_whisper_file(file_path):
 
 def calculate_audio_duration(file_path):
     try:
-        with open(file_path, "r") as file:
+        with open(file_path) as file:
             lines = file.readlines()
 
         # Find the last line with a timestamp
@@ -249,11 +250,14 @@ def get_minimum_info_dict(info_dict):
 
 def fetch_video_details(
     video_id, video_details_cache=video_details_cache, 
-    ydl_opts={"quiet": True,
-                "cookiesfrombrowser": ("firefox",),  # Replace "chrome" with your browser name
-              # 'cookiefile': '/Users/lawrencewu/github/transcripts/src/transcripts/yt_cookie.txt',
-              }
+    ydl_opts=None
 ):
+    if ydl_opts is None:
+        ydl_opts = {
+            "quiet": True,
+            # Replace "firefox" with your browser name
+            "cookiesfrombrowser": ("firefox",),
+        }
     if video_id is None or video_id == "":
         logging.info("Video ID is empty")
         return None
@@ -492,18 +496,18 @@ def generate_html(video_id):
     transcript_link = f"transcript_{video_id}.html"
     whisper_transcript_file = f"{video_id}.html"
 
-    with open(input_file, "r") as f:
+    with open(input_file) as f:
         lines = f.readlines()
 
     with open(output_file, "w") as f:
-        f.write("<html><head><title>{}</title>".format(title))
+        f.write(f"<html><head><title>{title}</title>")
         f.write(css_styles)  # Include CSS styles
         f.write(add_google_analytics())  # Include Google Analytics
         f.write("</head><body>")
         f.write("<div class='container'>")
         # TODO should go to channel index, not index.html
         f.write(
-            '<a href="index.html">back to index</a><h2>{}</h2>'.format(title)
+            f'<a href="index.html">back to index</a><h2>{title}</h2>'
         )
         f.write(
             f'<a href="{video_url}"><img src="{thumbnail_url}" style="width:50%;"></a><div><br></div>'
@@ -539,19 +543,15 @@ def generate_html(video_id):
                 f.write('<div class="c">')
                 if youtube_match:
                     f.write(
-                        '<span class="s"><a href="{}&t={}" target="_blank">{}</a></span> | '.format(
-                            video_url, total_seconds, start_timestamp
-                        )
+                        f'<span class="s"><a href="{video_url}&t={total_seconds}" target="_blank">{start_timestamp}</a></span> | '
                     )
                 else:
                     f.write(
                         # vimeo url looks like: https://vimeo.com/24690039#t=90s
-                        '<span class="s"><a href="{}#t={}s">{} target="_blank"</a></span> | '.format(
-                            video_url, total_seconds, start_timestamp
-                        )
+                        f'<span class="s"><a href="{video_url}#t={total_seconds}s">{start_timestamp} target="_blank"</a></span> | '
                     )
                 f.write(
-                    '<span class="t">{}</span></div>'.format(content.strip())
+                    f'<span class="t">{content.strip()}</span></div>'
                 )
         f.write("</div>")  # Close the max-width div
         f.write("</body></html>")
@@ -573,13 +573,13 @@ def generate_transcript_page(video_id):
     clean_transcript = read_and_clean_whisper_file(input_file)
 
     with open(output_file, "w") as f:
-        f.write("<html><head><title>{}</title>".format(title))
+        f.write(f"<html><head><title>{title}</title>")
         f.write(css_styles)  # Include the CSS styles
         f.write(add_google_analytics())  # Include Google Analytics
         f.write("</head><body>")
         f.write("<div class='container'>")
         f.write(
-            '<a href="index.html">Back to Index</a><h2>{}</h2>'.format(title)
+            f'<a href="index.html">Back to Index</a><h2>{title}</h2>'
         )
         f.write(
             f'<a href="{video_url}" target="_blank"><img src="{thumbnail_url}" style="width:50%;"></a><div><br></div>'
@@ -911,7 +911,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
     # open channels.json in configs_dir
-    with open(configs_dir / "channels.json", "r") as f:
+    with open(configs_dir / "channels.json") as f:
         config_channels = json.load(f)
 
     # If a specific video ID is provided, only generate HTML for that video

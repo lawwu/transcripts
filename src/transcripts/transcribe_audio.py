@@ -1,15 +1,16 @@
-import subprocess
 import argparse
-from yt_dlp import YoutubeDL
-import re
-import ffmpeg
 import logging
+import re
+import subprocess
+
+import ffmpeg
+from yt_dlp import YoutubeDL
 
 from transcripts.utils import (
-    transcripts_dir,
     model_dir,
-    whispercpp_dir,
     timeit,
+    transcripts_dir,
+    whispercpp_dir,
 )
 
 log_fmt = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -113,7 +114,7 @@ def is_transcript_valid(filename, directory=transcripts_dir):
     input_path = directory / f"{filename}.txt"
 
     try:
-        with open(input_path, "r", encoding="utf-8") as f:
+        with open(input_path, encoding="utf-8") as f:
             f.read()  # Attempt to read the entire file
         return True
     except UnicodeDecodeError:
