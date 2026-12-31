@@ -400,12 +400,15 @@ def generate_all_video_index(ids, html_dir=html_dir, css_styles=css_styles):
             "<tr><th>Date</th><th>Title</th><th>Channel</th><th>Duration</th><th>Whisper Transcript</th><th>Transcript Only</th></tr>"
         )
 
-        for details in video_details_list:
+        # A video in several channels takes the stripe of its first row.
+        first_rows = {}
+        for row, details in enumerate(video_details_list):
+            first_row = first_rows.setdefault(
+                details["whisper_transcript_file"], row
+            )
             f.write(
                 '<tr style="{}">'.format(
-                    "background-color: #f2f2f2;"
-                    if video_details_list.index(details) % 2 == 0
-                    else ""
+                    "background-color: #f2f2f2;" if first_row % 2 == 0 else ""
                 )
             )
             f.write(f"<td>{details['formatted_date']}</td>")
